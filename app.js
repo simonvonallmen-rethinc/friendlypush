@@ -91,6 +91,7 @@ function onAll(root, action, handler) {
  * Teilen: eine sichtbare Lücke, die nach einer Person verlangt.
  */
 function fillPair(el, people) {
+  for (const peer of el.querySelectorAll('.peer')) pairObserver?.unobserve(peer)
   el.replaceChildren()
   people.forEach((person, i) => {
     if (i > 0) {
@@ -138,7 +139,7 @@ function fillPair(el, people) {
     for (const input of el.querySelectorAll('.peer-input')) fitInput(input)
     measurePair(el)
   })
-  watchPairs()
+  watchPairs(el)
 }
 
 /**
@@ -155,23 +156,41 @@ function measurePair(el) {
   // Nicht auf gleiche Höhe prüfen: das Feld ist ein paar Pixel höher als ein
   // Name, mittig ausgerichtet liegen die Plätze dann leicht versetzt, obwohl
   // sie nebeneinander stehen. Umgebrochen ist erst, was unter dem ersten liegt.
+  // Nicht die Unterkante als Schwelle: die Zeile kann durch Rundung einen
+  // Pixel niedriger sein als der Platz, der nächste liegt dann knapp darüber.
+  // Die Mitte des ersten Platzes trennt sicher.
   const first = peers[0]
-  const bottom = first.offsetTop + first.offsetHeight
-  if (peers.some((peer) => peer.offsetTop >= bottom)) el.dataset.stacked = ''
+  const middle = first.offsetTop + first.offsetHeight / 2
+  if (peers.some((peer) => peer.offsetTop > middle)) el.dataset.stacked = ''
 }
 
 /**
- * Ein Fenster, das schmaler wird, kann ein Paar umbrechen lassen. Ein
- * einziger Horcher für alle Paare, statt einer Beobachtung pro Element: die
- * würde auf die eigene Umschaltung reagieren und sich im Kreis drehen.
+ * Ein Paar kann auch umbrechen, ohne dass das Fenster sich ändert: ein Name
+ * wächst beim Tippen, ein Deckname kippt auf den echten, eine Schrift lädt
+ * nach. Darum beobachtet ein ResizeObserver das Paar und jeden Platz darin.
+ * Er dreht sich nicht im Kreis: `measurePair` nimmt das Attribut weg und
+ * setzt es im selben Zug wieder, die Grösse am Ende des Rückrufs ist also
+ * dieselbe wie vorher, und die Plätze selbst ändern ihre Breite dabei nicht.
  */
+const pairObserver = typeof ResizeObserver === 'function'
+  ? new ResizeObserver((entries) => {
+    const pairs = new Set(entries.map((entry) => entry.target.closest('.pair')))
+    for (const el of pairs) if (el) measurePair(el)
+  })
+  : null
+
 let pairsWatched = false
 
-function watchPairs() {
+function watchPairs(el) {
+  if (pairObserver) {
+    pairObserver.observe(el)
+    for (const peer of el.querySelectorAll('.peer')) pairObserver.observe(peer)
+    return
+  }
   if (pairsWatched) return
   pairsWatched = true
   window.addEventListener('resize', () => {
-    for (const el of document.querySelectorAll('.pair')) measurePair(el)
+    for (const pair of document.querySelectorAll('.pair')) measurePair(pair)
   })
 }
 
@@ -720,6 +739,7 @@ function showInvite() {
       leaveLink()
       showHome()
     })
+    offerAppHandoff(view)
     mount(view, 'invite')
     if (answer.fresh) burst(view.slots.party)
     return
@@ -759,7 +779,59 @@ function showInvite() {
     leaveLink()
     showHome()
   })
+  offerAppHandoff(view)
   mount(view, 'invite')
+}
+
+/**
+ * iOS öffnet Links immer in Safari, nie in der App vom Home-Bildschirm, und
+ * beide haben getrennte Daten. Wer die App installiert hat, kopiert den Link
+ * hier und fügt ihn dort ein (siehe `offerPasteLink`). Ob die App installiert
+ * ist, kann Safari nicht wissen, darum ist es ein Angebot und kein Sprung.
+ */
+function offerAppHandoff(view) {
+  if (!pwa.isApple() || pwa.isStandalone() || !share.decode()) return
+  const link = location.href
+  view.slots.appopen.hidden = false
+  on(view.root, 'appopen-copy', async (event) => {
+    const button = event.currentTarget
+    try {
+      await navigator.clipboard.writeText(link)
+      view.slots.appopennote.textContent =
+        'Kopiert. Jetzt friendly push vom Home-Bildschirm öffnen und „Link einfügen“ tippen.'
+      button.textContent = 'Nochmals kopieren'
+    } catch {
+      view.slots.appopennote.textContent = 'Kopieren ging nicht. Den Link oben in der Adresszeile kopieren.'
+    }
+  })
+}
+
+/**
+ * Gegenstück zu `offerAppHandoff`: in der installierten App auf iOS den
+ * kopierten Link aus der Zwischenablage holen. Lesen geht nur nach einem
+ * Tippen, iOS fragt dann selbst mit "Einfügen" nach.
+ */
+function offerPasteLink(view) {
+  if (!pwa.isApple() || !pwa.isStandalone() || !navigator.clipboard?.readText) return
+  const note = view.slots.pastenote
+  view.slots.pastelink.hidden = false
+  on(view.root, 'paste-link', async () => {
+    note.hidden = true
+    let text = ''
+    try {
+      text = await navigator.clipboard.readText()
+    } catch {
+      // Abgelehnt oder nicht erlaubt: wie eine leere Zwischenablage.
+    }
+    const next = share.decode(text)
+    if (!next) {
+      note.textContent = 'In der Zwischenablage ist kein friendly-push-Link. In Safari zuerst „Link kopieren“ tippen.'
+      note.hidden = false
+      return
+    }
+    incoming = next
+    showInvite()
+  })
 }
 
 /** Die Einladung annehmen: ab jetzt gilt der Push dieser Person, die Antwort geht an sie. */
@@ -885,6 +957,7 @@ function showHome() {
     else store.hidePushCard(state)
     showHome()
   })
+  offerPasteLink(view)
   mount(view, 'home')
 }
 
@@ -1967,6 +2040,21 @@ function init() {
   // Seite lädt nicht neu. Darum auch auf den Wechsel hören, nicht nur auf den Start.
   window.addEventListener('hashchange', () => {
     const next = share.decode()
+    if (!next) return
+    stopTimer()
+    incoming = next
+    showInvite()
+  })
+  // Installierte App (Chrome, Edge): ein Push- oder High-Five-Link geht dank
+  // `handle_links` und `launch_handler` im Manifest in der App auf. Läuft sie
+  // schon, holt `focus-existing` das offene Fenster nach vorn, ohne neu zu
+  // laden. Der Link kommt dann nur hier an. Beim Kaltstart steht derselbe
+  // Hash schon in der Adresse und ist unten bereits gelesen.
+  window.launchQueue?.setConsumer((params) => {
+    if (!params.targetURL) return
+    const { hash } = new URL(params.targetURL)
+    if (hash === location.hash) return
+    const next = share.decode(hash)
     if (!next) return
     stopTimer()
     incoming = next

@@ -532,6 +532,14 @@
     <button class="btn btn-quiet" data-action="later" data-slot="laterbtn">Jetzt nicht</button>
     <button class="btn btn-primary" data-action="home" data-slot="homebtn" hidden>Zur Übersicht</button>
     <p class="note" data-slot="about">Sechs Übungen gegen Rundrücken, vorgezogene Schultern und ein vorgekipptes Becken.</p>
+    <!-- Nur iOS in Safari: ein Link öffnet dort nie die App vom
+         Home-Bildschirm, und beide haben getrennte Daten. Die Übergabe
+         läuft über die Zwischenablage, in der App mit "Link einfügen". -->
+    <div class="appopen" data-slot="appopen" hidden>
+      <p data-slot="appopennote">Du nutzt friendly push vom Home-Bildschirm?
+        Link kopieren, die App öffnen und dort <b>Link einfügen</b> tippen.</p>
+      <button class="btn btn-soft btn-small" data-action="appopen-copy">Link kopieren</button>
+    </div>
   </section>
 </template>
 
@@ -672,6 +680,10 @@
         <button class="btn btn-primary" data-action="start" data-slot="startbtn">Einheit starten</button>
         <p class="note" data-slot="resume" hidden></p>
         <button class="btn btn-quiet" data-action="library">Alle Übungen ansehen</button>
+        <!-- Nur in der installierten App auf iOS: dort kommen Links aus
+             Safari nicht an. Gegenstück zu "Link kopieren" der Einladung. -->
+        <button class="btn btn-quiet" data-action="paste-link" data-slot="pastelink" hidden>Push erhalten? Link einfügen</button>
+        <p class="note" data-slot="pastenote" hidden></p>
       </div>
     </div>
 

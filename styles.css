@@ -541,6 +541,20 @@ a.btn {
   font-size: calc(16px * var(--fs));
 }
 
+/* Übergabe an die App vom Home-Bildschirm (nur iOS in Safari). */
+.appopen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+.appopen p { margin: 0; font-size: calc(14px * var(--fs)); color: var(--ink-soft); text-wrap: pretty; }
+
 /* Team-Karte: das High Five und was jetzt dran ist. Ruhig, solange heute
    alles erledigt ist; ab dem Tag danach in der Akzentfarbe, weil dann etwas
    zu tun ist. */

@@ -448,6 +448,8 @@ function showSettings(back = showHome) {
   fillBackup(view.slots.backup, () => showSettings(back))
   fillWipe(view.slots.wipe, () => showSettings(back))
 
+  fillFiveEntry(view.slots.entry)
+
   on(view.root, 'news', () => openNews())
   on(view.root, 'back', back)
   mount(view, 'settings')
@@ -739,7 +741,6 @@ function showInvite() {
       leaveLink()
       showHome()
     })
-    offerAppHandoff(view)
     mount(view, 'invite')
     if (answer.fresh) burst(view.slots.party)
     return
@@ -785,52 +786,216 @@ function showInvite() {
 
 /**
  * iOS öffnet Links immer in Safari, nie in der App vom Home-Bildschirm, und
- * beide haben getrennte Daten. Wer die App installiert hat, kopiert den Link
- * hier und fügt ihn dort ein (siehe `offerPasteLink`). Ob die App installiert
- * ist, kann Safari nicht wissen, darum ist es ein Angebot und kein Sprung.
+ * beide haben getrennte Daten. Ob die App installiert ist, kann Safari nicht
+ * wissen, darum fragt es einmal und merkt sich die Antwort. Wer die App hat,
+ * kopiert den Link und fügt ihn dort in den Einstellungen ein.
  */
 function offerAppHandoff(view) {
   if (!pwa.isApple() || pwa.isStandalone() || !share.decode()) return
+  const answer = store.localFlag('hasApp')
+  if (answer === false) return
   const link = location.href
-  view.slots.appopen.hidden = false
+  const { appopen, appopenask, appopencopy, appopennote } = view.slots
+  appopen.hidden = false
+  const showCopy = () => {
+    appopenask.hidden = true
+    appopencopy.hidden = false
+  }
+  if (answer === true) showCopy()
+  on(view.root, 'appopen-yes', () => {
+    store.setLocalFlag('hasApp', true)
+    showCopy()
+  })
+  on(view.root, 'appopen-no', () => {
+    store.setLocalFlag('hasApp', false)
+    appopen.hidden = true
+  })
   on(view.root, 'appopen-copy', async (event) => {
     const button = event.currentTarget
     try {
       await navigator.clipboard.writeText(link)
-      view.slots.appopennote.textContent =
-        'Kopiert. Jetzt friendly push vom Home-Bildschirm öffnen und „Link einfügen“ tippen.'
+      appopennote.textContent =
+        'Kopiert. Jetzt friendly push vom Home-Bildschirm öffnen und unter Einstellungen › Link einfügen einsetzen.'
       button.textContent = 'Nochmals kopieren'
     } catch {
-      view.slots.appopennote.textContent = 'Kopieren ging nicht. Den Link oben in der Adresszeile kopieren.'
+      appopennote.textContent = 'Kopieren ging nicht. Den Link oben in der Adresszeile kopieren.'
     }
   })
 }
 
 /**
- * Gegenstück zu `offerAppHandoff`: in der installierten App auf iOS den
- * kopierten Link aus der Zwischenablage holen. Lesen geht nur nach einem
- * Tippen, iOS fragt dann selbst mit "Einfügen" nach.
+ * Wohin ein Link führt, der hereinkommt: ein High Five, das einem Push einer
+ * anderen Instanz gilt, wird nicht verbucht, sondern weitergereicht. Alles
+ * andere zeigt die Einladung wie bisher.
  */
-function offerPasteLink(view) {
-  if (!pwa.isApple() || !pwa.isStandalone() || !navigator.clipboard?.readText) return
-  const note = view.slots.pastenote
-  view.slots.pastelink.hidden = false
-  on(view.root, 'paste-link', async () => {
-    note.hidden = true
-    let text = ''
+function openIncoming(payload) {
+  stopTimer()
+  incoming = payload
+  if (store.isForeignReply(payload)) showHandoff()
+  else showInvite()
+}
+
+/**
+ * Ein High Five für eine andere Instanz. Auf iOS in Safari ist das fast immer
+ * die App vom Home-Bildschirm: dann kopieren und dort einfügen. Sonst hat ein
+ * anderes Gerät den Push verschickt: dann den Code dort eintippen.
+ */
+function showHandoff() {
+  const view = screen('handoff')
+  const { from, answers } = incoming
+  const ios = pwa.isApple() && !pwa.isStandalone()
+  const link = share.shareUrl(incoming)
+
+  view.slots.headline.textContent = `${from} gibt dir ein High Five 🙌`
+  view.slots.lead.textContent = ios
+    ? 'Den Push hast du in der App vom Home-Bildschirm verschickt. Dort gehört auch das High Five hin.'
+    : 'Den Push hast du in einem anderen Browser oder auf einem anderen Gerät verschickt. Dort gehört auch das High Five hin.'
+  const steps = ios
+    ? ['„High Five kopieren“ tippen.', 'friendly push vom Home-Bildschirm öffnen.', 'Auf der Übersicht bei „High Five in Safari aufgegangen?“ einfügen.']
+    : ['Die App öffnen, mit der du den Push verschickt hast.', 'Auf der Übersicht den Code unten ins Feld tippen.', '„Übernehmen“ tippen.']
+  view.slots.steps.replaceChildren(...steps.map((text) => {
+    const li = document.createElement('li')
+    li.textContent = text
+    return li
+  }))
+
+  view.slots.copybtn.hidden = !ios
+  on(view.root, 'handoff-copy', async (event) => {
+    const button = event.currentTarget
+    const note = view.slots.copynote
+    note.hidden = false
     try {
-      text = await navigator.clipboard.readText()
+      await navigator.clipboard.writeText(link)
+      note.textContent = 'Kopiert. Jetzt friendly push vom Home-Bildschirm öffnen.'
+      button.textContent = 'Nochmals kopieren'
     } catch {
-      // Abgelehnt oder nicht erlaubt: wie eine leere Zwischenablage.
+      note.textContent = 'Kopieren ging nicht. Dann den Code unten eintippen.'
     }
-    const next = share.decode(text)
-    if (!next) {
-      note.textContent = 'In der Zwischenablage ist kein friendly-push-Link. In Safari zuerst „Link kopieren“ tippen.'
-      note.hidden = false
-      return
+  })
+  view.slots.codelabel.textContent = ios ? 'Oder dort diesen Code eintippen' : 'Code'
+  const code = share.fiveCode(answers)
+  view.slots.code.textContent = code
+  // Derselbe Code, zwei Wege: das Symbol in der Karte und der Knopf darunter.
+  const copyBtn = on(view.root, 'code-copy-btn', async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+      copyBtn.textContent = 'Code kopiert ✓'
+      setTimeout(() => { copyBtn.textContent = 'Code kopieren' }, 1600)
+    } catch {
+      copyBtn.textContent = 'Kopieren ging nicht, bitte abtippen'
     }
-    incoming = next
-    showInvite()
+  })
+  on(view.root, 'code-copy', async (event) => {
+    const btn = event.currentTarget
+    try {
+      await navigator.clipboard.writeText(code)
+      btn.dataset.done = ''
+      btn.setAttribute('aria-label', 'Code kopiert')
+      btn.title = 'Kopiert'
+      setTimeout(() => {
+        delete btn.dataset.done
+        btn.setAttribute('aria-label', 'Code kopieren')
+        btn.title = 'Code kopieren'
+      }, 1600)
+    } catch {
+      // Ohne Zwischenablage bleibt der Code zum Abtippen stehen.
+    }
+  })
+
+  on(view.root, 'home', () => {
+    leaveLink()
+    showHome()
+  })
+  // Notausgang, falls die Erkennung irrt, etwa nach gelöschten Daten.
+  on(view.root, 'handoff-here', () => showInvite())
+  mount(view, 'handoff')
+}
+
+/**
+ * Link einfügen oder Code eintippen: für ein High Five oder einen Push, der
+ * in einer anderen Instanz aufging. Steht auf der Wochenkarte, solange ein
+ * Push wartet, und immer in den Einstellungen.
+ */
+function fillFiveEntry(el, { intro = '' } = {}) {
+  el.replaceChildren()
+  const make = (tag, className, text = '') => {
+    const node = document.createElement(tag)
+    if (className) node.className = className
+    if (text) node.textContent = text
+    return node
+  }
+  if (intro) el.append(make('p', 'fiveentry-intro', intro))
+
+  const input = make('input', 'field')
+  input.type = 'text'
+  input.placeholder = 'Code oder Link, z.B. EM8XQN'
+  input.autocomplete = 'off'
+  input.spellcheck = false
+  input.setAttribute('autocapitalize', 'characters')
+  input.setAttribute('enterkeyhint', 'go')
+  input.setAttribute('aria-label', 'Code oder Link')
+  const row = make('div', 'fiveentry-row')
+  const note = make('p', 'note')
+  note.hidden = true
+
+  const fail = (text) => {
+    note.textContent = text
+    note.hidden = false
+  }
+  const take = (text) => {
+    note.hidden = true
+    const got = share.readHandoff(text)
+    if (!got) return fail('Das ist weder ein friendly-push-Link noch ein gültiger Code. Tippfehler?')
+    if (got.link) return openIncoming(got.link)
+    const found = store.pushForCode(got.code)
+    if (found.error === 'unknown') return fail('Dieser Code passt zu keinem Push, den du diese Woche hier verschickt hast.')
+    if (found.error === 'closed') return fail(`Das High Five von ${found.name} ist schon da.`)
+    openIncoming({
+      kind: 'reply', from: found.name, date: store.isoDay(), set: [],
+      id: `c${got.code}`, answers: got.code, rally: found.rally, week: null, origin: null,
+    })
+  }
+
+  // Einfügen sitzt als Symbol im Feld: es füllt genau dieses Feld.
+  const field = make('div', 'fiveentry-field')
+  field.append(input)
+  if (navigator.clipboard?.readText) {
+    const paste = make('button', 'fiveentry-paste')
+    paste.type = 'button'
+    paste.title = 'Einfügen'
+    paste.setAttribute('aria-label', 'Aus der Zwischenablage einfügen')
+    paste.append(icon('i-paste'))
+    paste.addEventListener('click', async () => {
+      let text = ''
+      try {
+        text = await navigator.clipboard.readText()
+      } catch {
+        // Abgelehnt oder nicht erlaubt: dann von Hand ins Feld.
+        input.focus()
+        return fail('Einfügen ging nicht. Code oder Link ins Feld setzen.')
+      }
+      input.value = text.trim()
+      take(text)
+    })
+    field.append(paste)
+  }
+  row.append(button('Übernehmen', 'btn-primary btn-small', () => take(input.value)))
+  input.addEventListener('keydown', (event) => { if (event.key === 'Enter') take(input.value) })
+  el.append(field, row, note)
+}
+
+/**
+ * Wartet ein Push dieser Woche noch auf sein High Five, steht auf der
+ * Startseite das Feld für eins, das in Safari oder auf einem anderen Gerät
+ * aufgegangen ist.
+ */
+function fillWeekCard(view, state) {
+  if (!store.openPushes(state).length) return
+  view.slots.weekcard.hidden = false
+  fillFiveEntry(view.slots.weekentry, {
+    intro: pwa.isApple() && pwa.isStandalone()
+      ? 'High Five in Safari aufgegangen?'
+      : 'High Five woanders aufgegangen?',
   })
 }
 
@@ -840,6 +1005,7 @@ function acceptInvite(invite) {
     id: invite.id,
     rally: invite.rally,
     week: invite.week,
+    origin: invite.origin,
   })
   store.clearPendingInvite()
 }
@@ -926,7 +1092,13 @@ function showHome() {
   })
   // Neu: wer zum ersten Mal da ist, für den ist alles neu, also nichts davon.
   if (firstVisit && LATEST && state.seenRelease !== LATEST) store.markReleaseSeen(LATEST)
-  const unseen = !firstVisit && LATEST && state.seenRelease !== LATEST
+  // Die Karte kommt einmal: beim ersten Zeichnen gilt der Release als
+  // gesehen, und sie bleibt nur stehen, bis die App neu lädt.
+  if (!firstVisit && LATEST && state.seenRelease !== LATEST) {
+    store.markReleaseSeen(LATEST)
+    newsShowing = LATEST
+  }
+  const unseen = !firstVisit && LATEST && newsShowing === LATEST
   if (unseen) {
     view.slots.newscard.hidden = false
     view.slots.newsemoji.textContent = releaseEmoji(RELEASES[0])
@@ -936,6 +1108,7 @@ function showHome() {
   }
   // "Gelesen" räumt Overlay und Karte weg, ohne die Seite neu zu zeichnen.
   const read = () => {
+    newsShowing = null
     view.slots.newscard.dataset.leaving = ''
     setTimeout(() => { view.slots.newscard.hidden = true }, 260)
   }
@@ -957,14 +1130,14 @@ function showHome() {
     else store.hidePushCard(state)
     showHome()
   })
-  offerPasteLink(view)
+  fillWeekCard(view, state)
   mount(view, 'home')
 }
 
 /** Die Neuerungen als Liste, neueste zuerst. App und Erklärung teilen sie. */
-function fillReleases(el) {
+function fillReleases(el, { limit = RELEASES.length } = {}) {
   el.replaceChildren()
-  for (const release of RELEASES) {
+  for (const release of RELEASES.slice(0, limit)) {
     const block = document.createElement('article')
     block.className = 'release'
     const head = document.createElement('h3')
@@ -988,12 +1161,16 @@ function fillReleases(el) {
   }
 }
 
+/** Der Release, dessen Karte in diesem Lauf der App steht. */
+let newsShowing = null
+
 /**
  * "Was ist neu" als Overlay. Geöffnet heisst gelesen: beim Schliessen (Kreuz,
  * daneben tippen, Escape) verschwindet die Karte auf der Startseite. Die
  * einzige Aktion ist "Neu laden", und nur, wenn eine neue Version wartet.
  * @param {() => void} onRead was nach dem Schliessen verschwinden soll
  */
+
 function openNews(onRead) {
   const dlg = document.querySelector('[data-slot="news"]')
   fillReleases(dlg.querySelector('[data-slot="newslist"]'))
@@ -1081,7 +1258,13 @@ function showLanding(back = null) {
 
   fillInstall(view)
   fillWipe(view.slots.wipe)
-  fillReleases(view.slots.releaselist)
+  // Auf der Erklärung nur der jüngste Release, die älteren auf Wunsch.
+  fillReleases(view.slots.releaselist, { limit: 1 })
+  view.slots.releasesmore.hidden = RELEASES.length < 2
+  on(view.root, 'releases-more', () => {
+    fillReleases(view.slots.releaselist)
+    view.slots.releasesmore.hidden = true
+  })
   if (!RELEASES.length) view.slots.releases.hidden = true
 
   // Der Weg zurück hängt am Zeichen der Kopfzeile, nicht an einem eigenen
@@ -1600,6 +1783,14 @@ function showPushSent(view, result) {
       ? 'Der Link liegt in der Zwischenablage. Abschicken, dann ist der Push raus.'
       : `Der Link liegt in der Zwischenablage. Abschicken, dann sind es ${n}.`)
 
+  // In der App vom Home-Bildschirm auf iOS geht das High Five später in
+  // Safari auf. Das steht einmal da, beim ersten Push, und dann nicht mehr.
+  if (!replied && pwa.isApple() && pwa.isStandalone() && !store.localFlag('replyHint')) {
+    store.setLocalFlag('replyHint', true)
+    view.slots.sharehow.textContent +=
+      ' Das High Five geht bei dir in Safari auf: dort „High Five kopieren“ tippen und hier auf der Übersicht einfügen.'
+  }
+
   burst(view.slots.party)
   revealSidequest(view, n === 1 ? 'Noch jemand im Kopf?' : 'Es geht noch jemand.')
 }
@@ -1775,12 +1966,12 @@ async function sendInvite(view, { extra = false } = {}) {
   const rally = back ? (back.rally ?? 0) + 1 : next ? next.fives : 0
   const result = back
     ? await share.share(
-      { ...base, kind: 'reply', answers: back.id, rally },
+      { ...base, kind: 'reply', answers: back.id, rally, origin: back.origin },
       `${state.name} hat auch 10 Minuten für den Rücken gemacht. High Five, ${back.name}! 🙌`, anchor)
     : next
-    ? await share.share({ ...base, rally },
+    ? await share.share({ ...base, rally, origin: store.instanceId() },
       `${state.name} hat heute vorgelegt. Bereit für euer nächstes High Five, ${next.name}?`, anchor)
-    : await share.share(base,
+    : await share.share({ ...base, origin: store.instanceId() },
       `${state.name} hat gerade 10 Minuten für den Rücken gemacht. Machst du mit?`, anchor)
   report(statusEl, result, (view.sent?.length ?? 0) + 1)
   if (result === 'failed') return null
@@ -2040,10 +2231,7 @@ function init() {
   // Seite lädt nicht neu. Darum auch auf den Wechsel hören, nicht nur auf den Start.
   window.addEventListener('hashchange', () => {
     const next = share.decode()
-    if (!next) return
-    stopTimer()
-    incoming = next
-    showInvite()
+    if (next) openIncoming(next)
   })
   // Installierte App (Chrome, Edge): ein Push- oder High-Five-Link geht dank
   // `handle_links` und `launch_handler` im Manifest in der App auf. Läuft sie
@@ -2055,10 +2243,7 @@ function init() {
     const { hash } = new URL(params.targetURL)
     if (hash === location.hash) return
     const next = share.decode(hash)
-    if (!next) return
-    stopTimer()
-    incoming = next
-    showInvite()
+    if (next) openIncoming(next)
   })
   // Auf einem Entwicklungs-Host kommt die Dev-Leiste dazu. Sie wird nur
   // dort geladen; mit `?devstate=` stellt sie einen Zustand her und
@@ -2067,8 +2252,8 @@ function init() {
     import('./dev/panel.js').then((dev) => dev.boot(devApi())).catch((err) => console.error(err))
     if (store.devStateRequested()) return
   }
-  incoming = share.decode()
-  if (incoming) showInvite()
+  const link = share.decode()
+  if (link) openIncoming(link)
   else if (isNewcomer()) showLanding()
   else showHome()
 }
@@ -2085,8 +2270,7 @@ function devApi() {
     showDone,
     openNews: () => openNews(),
     openLink(payload) {
-      incoming = payload
-      showInvite()
+      openIncoming(payload)
     },
     fakeUpdate() {
       updateReady = true

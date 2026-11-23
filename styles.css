@@ -555,6 +555,94 @@ a.btn {
 
 .appopen p { margin: 0; font-size: calc(14px * var(--fs)); color: var(--ink-soft); text-wrap: pretty; }
 
+.appopen-ask,
+.appopen-copy { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.appopen-row { display: flex; gap: 8px; }
+
+/* Link einfügen oder Code eintippen: Wochenkarte und Einstellungen. */
+.fiveentry {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fiveentry-field { position: relative; }
+.fiveentry-field .field { padding-right: 56px; }
+
+.fiveentry-paste {
+  appearance: none;
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-soft);
+  font-size: calc(20px * var(--fs));
+  cursor: pointer;
+}
+
+.fiveentry-paste:hover { color: var(--ink); background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.fiveentry .fiveentry-intro { font-weight: 600; color: var(--ink); }
+.fiveentry-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.fiveentry .field { text-transform: none; }
+
+/* Übergabe-Screen: der Code gross, zum Abtippen von einem Gerät aufs andere. */
+.handoff-code { display: flex; flex-direction: column; gap: 6px; }
+.handoff-code .note { margin: 0; }
+
+/* Der Code als Karte, rechts der Knopf zum Kopieren. */
+.codecard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 12px 12px 18px;
+}
+
+.codecard-copy {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 8%, transparent);
+  color: var(--ink);
+  font-size: calc(20px * var(--fs));
+  cursor: pointer;
+}
+
+.codecard-copy .icon-done,
+.codecard-copy[data-done] .icon-copy { display: none; }
+.codecard-copy[data-done] .icon-done { display: block; }
+.codecard-copy[data-done] { background: var(--accent); color: var(--accent-ink); }
+
+.fivecode {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: calc(26px * var(--fs));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent-text);
+  user-select: all;
+}
+
+.handoff-here { align-self: center; font-size: calc(14px * var(--fs)); color: var(--ink-soft); }
+
 /* Team-Karte: das High Five und was jetzt dran ist. Ruhig, solange heute
    alles erledigt ist; ab dem Tag danach in der Akzentfarbe, weil dann etwas
    zu tun ist. */

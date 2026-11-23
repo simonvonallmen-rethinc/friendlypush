@@ -90,6 +90,19 @@ export const STATES = [
     }),
     show: (app) => app.openLink({ kind: 'reply', from: 'Ben', date: day(0), set: [], id: 'dev105', answers: 'dev104', rally: 1, week: null }) },
 
+  { id: 'handoff', group: 'Einladung', label: 'High Five für andere Instanz',
+    seed: () => base({ history: [day(-2), day(0)] }),
+    show: (app) => app.openLink({ kind: 'reply', from: 'Ben', date: day(0), set: [], id: 'dev106', answers: 'em8xqn', rally: 1, week: null, origin: 'devother1' }) },
+  { id: 'week-open', group: 'Team', label: 'Woche mit offenem Push',
+    seed: () => base({
+      history: [day(-1), day(0)],
+      pushes: [
+        { day: day(-1), session: 4, alias: 'Ben', id: 'dev107', closedBy: 'Ben' },
+        { day: day(0), session: 5, alias: 'Heisenberg', id: 'em8xqn' },
+      ],
+    }),
+    show: (app) => app.showHome() },
+
   // ------------------------------------------------------------ Abschluss
   { id: 'done', group: 'Abschluss', label: 'Eine Person motivieren',
     seed: () => base({ active: finished() }), show: (app) => app.showDone() },

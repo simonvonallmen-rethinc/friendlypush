@@ -9,6 +9,19 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-23',
+    emoji: '📲',
+    title: 'High Five überall',
+    items: [
+      ['📲', 'Push-Links gehen direkt in der installierten App auf. Auf Android sofort, am Computer in Chrome und Edge.'],
+      ['🍏', 'iPhone: Links landen immer in Safari, nie in der App. Jetzt merkt Safari das, ein Tipp kopiert das High Five, in der App einfügen, fertig.'],
+      ['🔢', 'High Five auf dem falschen Gerät gelandet? Sechs Zeichen Code abtippen, und es zählt trotzdem. Und zwar nur einmal.'],
+      ['🔗', 'Mehrere Leute gepusht? Ihr steht schön untereinander, als Kette statt als Knäuel.'],
+      ['🎭', 'Frische Decknamen. Grüsse an Käpt\'n Unbekannt.'],
+      ['☕', 'Gefällt dir die App? Unten auf der Erklärung kannst du einen Kaffee spendieren.'],
+    ],
+  },
+  {
     id: '2026-11-14',
     emoji: '🙌',
     title: 'High Five',
